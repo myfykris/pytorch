@@ -2692,6 +2692,35 @@ class TestLinalg(TestCase):
                         self.assertEqual(res.shape, expected.shape, msg=msg)
                         self.assertEqual(res, expected, msg=msg)
 
+    # torch.norm dispatches through linalg_vector_norm, so exercise
+    # aten::norm.Scalar directly and verify its full-reduction JVP is scalar.
+    @onlyCPU
+    def test_norm_scalar_forward_ad_old(self, device):
+        primal = torch.arange(
+            1.0, 25.0, device=device, dtype=torch.double
+        ).reshape(2, 3, 4)
+        tangent = torch.linspace(
+            -1.0,
+            1.0,
+            primal.numel(),
+            device=device,
+            dtype=primal.dtype,
+        ).reshape_as(primal)
+
+        expected_primal = torch.linalg.vector_norm(primal)
+        expected_tangent = (primal * tangent).sum() / expected_primal
+
+        actual_primal, actual_tangent = torch.func.jvp(
+            lambda x: torch.ops.aten.norm.Scalar(x, 2),
+            (primal,),
+            (tangent,),
+        )
+
+        self.assertEqual(actual_primal.ndim, 0)
+        self.assertEqual(actual_tangent.ndim, 0)
+        self.assertEqual(actual_primal, expected_primal)
+        self.assertEqual(actual_tangent, expected_tangent)
+
     # Test that torch.norm with p=+/-inf propagates NaN
     def test_norm_old_nan_propagation(self, device):
         ords = [inf, -inf]
